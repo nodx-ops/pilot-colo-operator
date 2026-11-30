@@ -1,7 +1,7 @@
 # pilot-colo-operator pipeline — GitLab CI for the colo monitoring pilot.
 # Validate-only: no deploy. Gates docker compose and YAML config.
 # Follows the nodx-group CI conventions (validate stage, nodx-group-runner tag).
-stages: [validate]
+stages: [validate, verify]
 
 default:
   tags:
@@ -24,3 +24,13 @@ yaml-lint:
     - yamllint nodx-agent.yaml
     - yamllint alert-rules/
     - yamllint dashboards/
+
+verify:
+  stage: verify
+  image: python:3.11
+  script:
+    - cd /builds/nodx-group/pilot-colo-operator
+    - bash /builds/nodx-group/concierge/scripts/enforcement/ci_enforce.sh pilot-colo-operator
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH == "main"
