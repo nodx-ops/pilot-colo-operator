@@ -1,3 +1,6 @@
 
 # Prevent local tool configurations from being tracked
 .pi/
+
+# Local pilot secrets — never commit
+.env

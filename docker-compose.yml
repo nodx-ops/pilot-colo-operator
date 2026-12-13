@@ -1,13 +1,21 @@
 # NodX Pilot Stack — Local Development
 # Runs: Postgres, Redis, API, Ingestion, UI, Agent
+#
+# Base images (postgres, redis) are digest-pinned. The nodx-ops/* product
+# images are distributed privately — replace the `:latest` references with the
+# release tag you were issued before running the stack.
+#
+# No credential fallbacks: every secret below is required. If `.env` is absent
+# or a value is empty, `docker compose up` refuses to start rather than run on
+# a default. Copy `.env.example` to `.env` first.
 
 services:
   postgres:
-    image: postgres:16-alpine
+    image: postgres:16-alpine@sha256:38fc304aa5b136f221507ef048367b45c83eb46f171b72bb944de128966a79d6
     environment:
       POSTGRES_DB: nodx
       POSTGRES_USER: nodx
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-nodxpilot}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
@@ -19,7 +27,7 @@ services:
       - nodx
 
   redis:
-    image: redis:7-alpine
+    image: redis:7-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
     command: redis-server --appendonly yes
     volumes:
       - redis_data:/data
@@ -34,15 +42,15 @@ services:
   api:
     image: nodx-ops/core-api:latest
     environment:
-      DATABASE_URL: postgres://nodx:${POSTGRES_PASSWORD:-nodxpilot}@postgres:5432/nodx
+      DATABASE_URL: "postgres://nodx:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@postgres:5432/nodx"
       REDIS_ADDR: redis:6379
       REDIS_QUEUE_NAME: nodx:queue
-      AUTH_JWT_SECRET: ${AUTH_JWT_SECRET:-pilot-secret-change-me}
+      AUTH_JWT_SECRET: ${AUTH_JWT_SECRET:?set AUTH_JWT_SECRET in .env}
       AUTH_ADMIN_EMAIL: admin@nodx-ops.com
-      AUTH_ADMIN_PASSWORD: ${ADMIN_PASSWORD:-nodxpilot}
+      AUTH_ADMIN_PASSWORD: ${ADMIN_PASSWORD:?set ADMIN_PASSWORD in .env}
       CORS_ORIGIN: http://localhost:3000
       INGESTION_PORT: 8080
-      NODX_AGENT_SECRET: ${AGENT_SECRET:-pilot-agent-secret}
+      NODX_AGENT_SECRET: ${AGENT_SECRET:?set AGENT_SECRET in .env}
     depends_on:
       postgres:
         condition: service_healthy
@@ -64,7 +72,7 @@ services:
     environment:
       REDIS_ADDR: redis:6379
       REDIS_QUEUE_NAME: nodx:queue
-      DATABASE_URL: postgres://nodx:${POSTGRES_PASSWORD:-nodxpilot}@postgres:5432/nodx
+      DATABASE_URL: "postgres://nodx:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@postgres:5432/nodx"
     depends_on:
       postgres:
         condition: service_healthy
@@ -87,9 +95,12 @@ services:
   agent:
     image: nodx-ops/agent:latest
     environment:
-      NODX_API_URL: http://api:3000
-      NODX_AGENT_SECRET: ${AGENT_SECRET:-pilot-agent-secret}
-      NODX_CONFIG_PATH: /config/nodx-agent.yaml
+      # Real agent env names (the binary's only flags are --config/--stdout;
+      # there is no --register/--daemon). NODX_AGENT_CONFIG replaces the old
+      # NODX_CONFIG_PATH and NODX_SERVER replaces NODX_API_URL.
+      NODX_SERVER: "http://api:3000"
+      NODX_AGENT_CONFIG: /config/nodx-agent.yaml
+      NODX_AGENT_SECRET: ${AGENT_SECRET:?set AGENT_SECRET in .env}
     volumes:
       - ./nodx-agent.yaml:/config/nodx-agent.yaml:ro
     depends_on:
@@ -97,8 +108,6 @@ services:
         condition: service_healthy
     networks:
       - nodx
-    # Run once for registration, then daemon
-    command: ["--register", "--daemon"]
 
 volumes:
   postgres_data:
