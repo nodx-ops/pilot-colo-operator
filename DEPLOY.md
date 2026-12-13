@@ -27,7 +27,8 @@
 git clone https://github.com/nodx-ops/pilot-colo-operator.git
 cd pilot-colo-operator
 
-# 2. Start stack
+# 2. Create .env with real values, then start the stack
+cp .env.example .env   # then edit it
 docker compose up -d
 
 # 3. Verify health
@@ -36,10 +37,11 @@ docker compose ps
 
 # 4. Open UI
 open http://localhost:3000
-# Login: admin@nodx-ops.com / nodxpilot (change in .env)
+# Login: admin@nodx-ops.com / $ADMIN_PASSWORD (from .env)
 
 # 5. Import dashboards
-# Grafana UI → Dashboards → Import → select each dashboards/*.json
+# This stack ships no Grafana: import dashboards/*.json into your own
+# Grafana (see Dashboards below).
 
 # 6. Load sample data
 docker compose exec api nodx import --dry-run import/sample-racks.csv
@@ -54,46 +56,42 @@ docker compose exec api nodx import import/sample-racks.csv
 
 ## Configure for Your Gear
 
-### 1. Edit `nodx-agent.yaml`
+### 1. Configure device access on the hub
+
+BMC, PDU and sensor targets are the hub's authority, not the agent's. Set them
+on `core-api` (`REDFISH_ENDPOINTS`, `SNMP_TARGETS`) — the collector services
+discover and poll the devices from there. The agent does not speak Redfish,
+SNMP or MQTT.
+
+### 2. Fill in the agent's identity
+
+`nodx-agent.yaml` is a **flat** `key: value` file (no nesting, no `${VAR}`
+interpolation; an unknown key is fatal). Replace the three `REPLACE-ME`
+placeholders:
 
 ```yaml
-redfish:
-  targets:
-    - host: "bmc-rack-01"        # Your BMC hostname/IP
-      username: "root"           # BMC username
-      password: "${REDFISH_PASSWORD}"  # Set in .env
-      port: 443
-      verify_ssl: false          # Set true for production
-
-snmp:
-  targets:
-    - host: "pdu-rack-01"        # Your PDU hostname/IP
-      community: "public"        # Your SNMP community
-      version: "2c"              # or "3"
-      port: 161
-
-mqtt:
-  broker: "mqtt://sensor-gateway:1883"
-  # username/password in .env
+agent_id: "00000000-0000-5000-8000-000000000000" # agents.id UUID from pairing
+agent_auth_token: "your-pairing-claim-token"
+datacenter_id: "colo-rack-01"
 ```
 
-### 2. Create `.env` file
+`NODX_SERVER` and `NODX_AGENT_SECRET` are injected by `docker-compose.yml`
+from `.env` and override the file.
+
+### 3. Create `.env`
 
 ```bash
-cat > .env <<'EOF'
-POSTGRES_PASSWORD=changeme
-AUTH_JWT_SECRET=changeme-32-chars-min
-ADMIN_PASSWORD=changeme
-AGENT_SECRET=changeme
-REDFISH_PASSWORD=your-bmc-password
-MQTT_USERNAME=your-mqtt-user
-MQTT_PASSWORD=your-mqtt-pass
-EOF
+cp .env.example .env
+# then set POSTGRES_PASSWORD, AUTH_JWT_SECRET, ADMIN_PASSWORD, AGENT_SECRET
 ```
 
-### 3. Restart agent
+No fallback credentials exist: the stack refuses to start until each value is
+set.
+
+### 4. Start (or restart) the agent
 
 ```bash
+docker compose up -d
 docker compose restart agent
 ```
 
@@ -144,7 +142,9 @@ Import each JSON in `dashboards/` to Grafana:
 
 ## Alert Rules
 
-Rules in `alert-rules/` are auto-loaded by the API on startup.
+`alert-rules/` holds Prometheus-format rule files. This stack does **not**
+start Prometheus or load them automatically — point a Prometheus of your own
+at the stack and load the rules from there.
 
 | File | Coverage |
 |------|----------|
@@ -194,11 +194,11 @@ Alerts fire → webhook. Configure in UI:
 
 | Symptom | Check |
 |---------|-------|
-| Agent won't register | `docker compose logs agent` — verify `NODX_AGENT_SECRET` matches API |
-| No metrics | `docker compose logs agent` — check Redfish/SNMP/MQTT connectivity |
+| Agent won't register | `docker compose logs agent` — verify `AGENT_SECRET` in `.env` matches the API's secret |
+| No metrics | `docker compose logs agent` — check the agent's identity (`agent_id`, `agent_auth_token`) and the hub's Redfish/SNMP targets |
 | UI blank | `docker compose logs ui` — verify `API_BASE_URL` |
 | Import fails | `docker compose exec api nodx import --dry-run ...` — fix CSV/JSON |
-| Alerts not firing | Verify Prometheus scrape targets up; check rule syntax |
+| Alerts not firing | This stack ships no Prometheus — verify your own Prometheus is scraping the API and has the rule files loaded |
 
 **Logs:**
 ```bash
@@ -211,7 +211,7 @@ docker compose logs -f ingestion # Queue processor
 
 ## Security Notes
 
-- **Change all defaults** in `.env` before exposing
+- **Set real secrets** in `.env` — the stack has no defaults to fall back on
 - **Use secrets manager** in production (Vault, AWS Secrets Manager)
 - **TLS everywhere** — terminate at load balancer, mTLS between services
 - **Network policies** — restrict inter-service traffic

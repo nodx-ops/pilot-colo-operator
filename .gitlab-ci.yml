@@ -13,6 +13,11 @@ compose-validate:
   services:
     - docker:24-dind
   script:
+    # The stack fail-fasts on missing secrets (${VAR:?...}), so `docker compose
+    # config` needs a fully-populated env. Materialise one from the template,
+    # and remove it however the job exits (never left behind as an artefact).
+    - cp .env.example .env
+    - trap 'rm -f .env' EXIT
     - docker compose config --quiet
 
 yaml-lint:

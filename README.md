@@ -7,9 +7,10 @@ alert rules, dashboards and 50-rack sample data. It is not the product source �
 run **prebuilt NodX images** (`nodx-ops/core-api`, `nodx-ops/ingestion`, `nodx-ops/ui`,
 `nodx-ops/agent`), so you need access to those.
 
-Covers: Dell/HPE/Supermicro BMCs over **Redfish** (a per-host target list), APC/Eaton/Vertiv PDUs over
-**SNMP** (the `POWERNET-MIB` / `EATON-MIB` / `VERTIV-MIB` OIDs are referenced in `nodx-agent.yaml`), and
-environmental sensors over **MQTT**. Alert rules and four dashboards are included as starting points.
+Device access — Dell/HPE/Supermicro BMCs over **Redfish**, APC/Eaton/Vertiv PDUs over **SNMP**, and
+environmental sensors over **MQTT** — is configured on the **hub** (`core-api`), not in this bundle. The
+agent ships the local-host telemetry it collects to the hub. Alert rules and four dashboards are
+included as starting points.
 
 ## Before you start
 
@@ -32,8 +33,10 @@ Linux, macOS, or Windows with WSL2.
 git clone https://github.com/nodx-ops/pilot-colo-operator.git
 cd pilot-colo-operator
 
-# 2. Create .env and set real values (full list in DEPLOY.md)
-#    POSTGRES_PASSWORD, AUTH_JWT_SECRET, ADMIN_PASSWORD, AGENT_SECRET, ...
+# 2. Create .env and set real values (template: .env.example)
+#    POSTGRES_PASSWORD, AUTH_JWT_SECRET, ADMIN_PASSWORD, AGENT_SECRET
+#    The stack has no fallbacks: it refuses to start until all four are set.
+cp .env.example .env   # then edit it
 
 # 3. Start the stack: Postgres, Redis, API, ingestion, UI, agent
 docker compose up -d
@@ -52,8 +55,9 @@ docker compose exec api nodx import import/sample-racks.csv
 
 ### Set the admin password
 
-The stack falls back to a default admin account when `ADMIN_PASSWORD` is unset
-(`admin@nodx-ops.com` / `nodxpilot`). Set it in `.env` before exposing the stack beyond localhost.
+The stack has no default admin account: `ADMIN_PASSWORD` is required and
+`docker compose up` fails until it is set in `.env`. The admin email is
+`admin@nodx-ops.com`.
 
 ### Dashboards
 
@@ -66,7 +70,7 @@ stack, at them, or read the JSON as reference queries. `DEPLOY.md` has the full 
 | File | Purpose |
 | --- | --- |
 | `docker-compose.yml` | Local NodX stack (Postgres, Redis, API, ingestion, UI, agent) |
-| `nodx-agent.yaml` | Agent config for colo gear (Redfish targets, SNMP, MQTT) |
+| `nodx-agent.yaml` | Agent config (flat `key: value`; local hardware collection) |
 | `dashboards/*.json` | 4 Grafana dashboards (fleet, rack, capacity, sustainability) |
 | `alert-rules/*.yaml` | Prometheus-format alert rules (`threshold-critical`, `anomaly-detection`) |
 | `import/sample-racks.csv` | 50-rack sample data for instant dashboards |
@@ -75,28 +79,18 @@ stack, at them, or read the JSON as reference queries. `DEPLOY.md` has the full 
 
 ## For your real gear
 
-Edit `nodx-agent.yaml`:
+Device access is the **hub's** job, not the agent's. Set the per-host target
+lists on `core-api` (`REDFISH_ENDPOINTS`, `SNMP_TARGETS`) and the collector
+services discover and poll the BMCs, PDUs and sensors from there.
 
-```yaml
-redfish:
-  targets:
-    - host: "bmc-rack-01"
-      username: "root"
-      password: "${REDFISH_PASSWORD}"
-snmp:
-  targets:
-    - host: "pdu-rack-01"
-      community: "public"
-      version: "2c"
-mqtt:
-  broker: "mqtt://sensor-gateway:1883"
+The agent only collects the local host's hardware. Its `nodx-agent.yaml` is a
+**flat** file (no nested sections, no `${VAR}` interpolation) — fill the
+human-claimed identity values and restart it:
+
+```bash
+# edit nodx-agent.yaml: agent_id, agent_auth_token, datacenter_id
+docker compose restart agent
 ```
-
-Then restart the agent: `docker compose restart agent`
-
-Redfish targets are per host — add one entry per BMC. Vendor sensor handling is done inside the agent
-(IPMI sensor IDs differ per vendor, and Redfish member IDs are server-chosen), so you do not map sensors
-here.
 
 ## Pilot → Production
 
