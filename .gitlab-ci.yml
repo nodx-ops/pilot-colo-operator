@@ -1,11 +1,11 @@
 # pilot-colo-operator pipeline — GitLab CI for the colo monitoring pilot.
 # Validate-only: no deploy. Gates docker compose and YAML config.
-# Follows the nodx-group CI conventions (validate stage, nodx-group-runner tag).
+# Follows the talos-holdings CI conventions (validate stage, talos-runner tag).
 stages: [validate]
 
 default:
   tags:
-    - nodx-group-runner
+    - talos-runner
 
 compose-validate:
   stage: validate
